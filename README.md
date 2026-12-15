@@ -46,6 +46,7 @@ Send each player a private WhatsApp message with:
 - Anyone can view the ladder. A PIN is needed only to challenge, book a date, enter a result or confirm a result.
 - Players in a challenge are shown in amber. A player can only be in one challenge at a time.
 - Bookings after the 240-hour deadline are refused.
+- After a match, the loser cannot challenge the same winner again for 72 hours (change `REMATCH_HOURS` at the top of the script). Admin-added challenges ignore this.
 - When the deadline passes without a result, the challenger is awarded the win automatically. This happens on the hourly check or as soon as anyone opens the site.
 - Either player enters the score. The opponent confirms or disputes it. If they do neither, it is confirmed after 24 hours. Disputed results are decided by the admin.
 - Ladder moves are worked out from players' current positions when the result is applied. If other results have shifted players in the meantime, the challenger still takes the defender's place, and everyone between them drops one.

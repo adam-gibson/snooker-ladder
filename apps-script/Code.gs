@@ -28,6 +28,8 @@ const SHEETS = {
 // Holiday / working away: days at a time, days per season, days back between absences, days ahead it can be booked.
 const AWAY = { maxDays: 14, seasonDays: 42, gapDays: 7, aheadDays: 60 };
 const AWAY_TYPES = { holiday: 'Holiday', work: 'Working away' };
+// After a match, the loser cannot challenge the same winner again for this many hours.
+const REMATCH_HOURS = 72;
 const ACTIVE = ['open', 'pending', 'disputed'];
 const HOUR = 3600 * 1000;
 const TZ = 'Europe/London';
@@ -317,6 +319,8 @@ function newChallenge(db, challengerId, defenderId, start, byAdmin) {
   if (!byAdmin) {
     if (awayOn(db, c.id, startDay)) fail('You are marked as away, so you cannot make a challenge.');
     if (awayOn(db, d.id, startDay)) fail(d.name + ' is away and cannot be challenged until they are back.');
+    const block = rematchBlocks(db, start).find(b => b.loserId === c.id && b.winnerId === d.id);
+    if (block) fail(`${c.name} lost to ${d.name} recently, so cannot challenge them again until ${fmt(block.until)}.`);
   }
   const hours = Number(db.settings.challengeHours);
   let deadline = start + hours * HOUR;
@@ -468,6 +472,20 @@ function ladder(db) { return db.players.filter(p => p.active).sort((a, b) => a.p
 function renumber(list) { list.forEach((p, i) => { p.position = i + 1; }); }
 function byId(db, id) { return db.players.find(p => p.id === id); }
 function nameOf(db, id) { return (byId(db, id) || { name: '?' }).name; }
+// Completed matches still inside the rematch window: who lost, who won and when the block ends.
+function rematchBlocks(db, now) {
+  return db.challenges
+    .filter(c => c.status === 'complete' && Date.parse(c.resolvedAt) + REMATCH_HOURS * HOUR > now)
+    .map(c => {
+      const challengerWon = c.outcome !== 'defender';
+      return {
+        loserId: challengerWon ? c.defenderId : c.challengerId,
+        winnerId: challengerWon ? c.challengerId : c.defenderId,
+        until: iso(Date.parse(c.resolvedAt) + REMATCH_HOURS * HOUR)
+      };
+    });
+}
+
 function busy(db, id) { return db.challenges.some(c => ACTIVE.includes(c.status) && (c.challengerId === id || c.defenderId === id)); }
 
 function find(db, id) {
@@ -538,6 +556,8 @@ function publicState(db) {
       };
     }),
     challenges: db.challenges.filter(c => ACTIVE.includes(c.status)).map(c => publicChallenge(db, c)),
+    rematchHours: REMATCH_HOURS,
+    rematch: rematchBlocks(db, Date.now()),
     history: db.challenges
       .filter(c => !ACTIVE.includes(c.status) && Date.parse(c.resolvedAt) >= seasonStart)
       .sort((a, b) => Date.parse(b.resolvedAt) - Date.parse(a.resolvedAt))

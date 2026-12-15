@@ -95,6 +95,7 @@ const notice = (title, body) => modal({ title, body, ok: 'Close', cancel: '' });
 /* ---------- Player view ---------- */
 
 const player = id => state.players.find(p => p.id === id);
+const rematchUntil = (loserId, winnerId) => (state.rematch || []).find(b => b.loserId === loserId && b.winnerId === winnerId)?.until;
 const activeFor = id => state.challenges.find(c => c.challengerId === id || c.defenderId === id);
 
 function seasonOpen() {
@@ -114,8 +115,9 @@ function render() {
 
   const mine = player(me);
   const canChallenge = mine && !activeFor(mine.id) && !mine.away && seasonOpen();
-  const targets = state.players.filter(p => canChallenge && !activeFor(p.id) && !p.away &&
-    mine.position - p.position >= 1 && mine.position - p.position <= 2);
+  const inReach = p => mine && mine.position - p.position >= 1 && mine.position - p.position <= 2;
+  const targets = state.players.filter(p => canChallenge && !activeFor(p.id) && !p.away && inReach(p) && !rematchUntil(mine.id, p.id));
+  const blocked = state.players.filter(p => canChallenge && inReach(p) && rematchUntil(mine.id, p.id));
 
   $('#meHint').textContent = !mine ? 'Choose your name to see who you can challenge. Your PIN is only needed to make changes.'
     : mine.away ? `You are marked as ${mine.away.label.toLowerCase()} until ${fmtDay(mine.away.end)}. You cannot challenge or be challenged until then.`
@@ -123,6 +125,7 @@ function render() {
     : !seasonOpen() ? 'New challenges are closed (there is not enough time left in the season).'
     : mine.position === 1 ? 'You are top of the ladder!'
     : targets.length ? 'Tap a green name to challenge them.'
+    : blocked.length ? `You lost to ${blocked.map(p => p.name).join(' and ')} recently, so you cannot challenge them again until ${fmt(rematchUntil(mine.id, blocked[0].id))}.`
     : 'The players above you are in challenges or away. Try again later.';
 
   $('#ladder').innerHTML = state.players.map(p => {
@@ -130,7 +133,8 @@ function render() {
     const next = !p.away && p.absences[0];
     const tag = (ch ? `<span class="tag">${ch.challengerId === p.id ? 'Challenging' : 'Challenged by'} ${esc(ch.challengerId === p.id ? ch.defenderName : ch.challengerName)}</span>` : '') +
       (p.away ? `<span class="tag away">${awayIcon(p.away)} ${esc(p.away.label)} until ${fmtDay(p.away.end)}</span>` : '') +
-      (next ? `<span class="tag soon">Away from ${fmtDay(next.start)}</span>` : '');
+      (next ? `<span class="tag soon">Away from ${fmtDay(next.start)}</span>` : '') +
+      (blocked.includes(p) ? `<span class="tag soon">You can challenge again ${fmt(rematchUntil(mine.id, p.id))}</span>` : '');
     return `<li class="row${ch ? ' is-busy' : ''}${p.away ? ' is-away' : ''}${target ? ' is-target' : ''}${p.id === me ? ' is-me' : ''}">
       <span class="pos">${p.position}</span>
       <span class="name">${target ? `<button class="link" data-challenge="${p.id}">${esc(p.name)}</button>` : esc(p.name)}</span>
