@@ -30,9 +30,9 @@ const score = c => `${Math.max(c.cFrames, c.dFrames)}–${Math.min(c.cFrames, c.
 
 /* ---------- Server ---------- */
 
-async function load() {
-  const r = await fetch(API + '?action=state');
-  const j = await r.json();
+async function load(quiet) {
+  const get = async () => (await fetch(API + '?action=state')).json();
+  const j = await (quiet ? get() : busy(state ? 'Updating…' : 'Loading…', get));
   if (!j.ok) throw new Error(j.error);
   setState(j.state);
 }
@@ -40,8 +40,8 @@ async function load() {
 async function post(body) {
   let j;
   try {
-    const r = await fetch(API, { method: 'POST', body: JSON.stringify(body) });
-    j = await r.json();
+    const look = ['adminLogin', 'adminData'].includes(body.action);
+    j = await busy(look ? 'Loading…' : 'Saving…', async () => (await fetch(API, { method: 'POST', body: JSON.stringify(body) })).json(), r => !look && r.ok && 'Saved');
   } catch {
     throw new Error('Could not reach the ladder. Check your connection and try again.');
   }
@@ -50,11 +50,21 @@ async function post(body) {
   return j;
 }
 
-function setState(s) {
+// The last page seen is kept in the browser and shown straight away while the latest is fetched.
+function showRemembered() {
+  if (location.hash.startsWith('#admin')) return;
+  try {
+    const s = JSON.parse(store.get('ladderState'));
+    if (s) setState(s, true);
+  } catch { state = null; }
+}
+
+function setState(s, remembered) {
   state = s;
+  if (!remembered) store.set('ladderState', JSON.stringify(s));
   s.players.forEach(p => { p.absences = p.absences || []; });
   $('#awayBtn').hidden = !s.away; // hidden until the updated script is deployed
-  skew = Date.parse(s.now) - Date.now();
+  if (!remembered) skew = Date.parse(s.now) - Date.now();
   if (!location.hash.startsWith('#admin')) render();
 }
 
@@ -206,7 +216,7 @@ function tick() {
   });
   if (due && !reloading) {
     reloading = true;
-    setTimeout(() => load().catch(() => {}).finally(() => { reloading = false; }), 5000);
+    setTimeout(() => load(true).catch(() => {}).finally(() => { reloading = false; }), 5000);
   }
 }
 
@@ -550,11 +560,12 @@ function route() {
 
 window.addEventListener('hashchange', route);
 setInterval(tick, 30000);
-setInterval(() => { if (!location.hash.startsWith('#admin') && !$('#modal').open) load().catch(() => {}); }, 120000);
+setInterval(() => { if (!location.hash.startsWith('#admin') && !$('#modal').open) load(true).catch(() => {}); }, 120000);
 
 if (!API || API.startsWith('PASTE')) {
   $('#ladder').innerHTML = '<li class="row">Set the web app address in config.js (see README).</li>';
 } else {
+  showRemembered();
   load().catch(e => { $('#ladder').innerHTML = `<li class="row">Could not load the ladder: ${esc(e.message)}</li>`; });
   route();
 }
